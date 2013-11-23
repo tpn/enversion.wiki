@@ -1,6 +1,6 @@
 Work in progress.
 
-Getting started: [getting-started-new-repo]
+[Getting Started - New Repository](/tpn/enversion/wiki/getting-started-new-repo/)
 
-
-[getting-started-new-repo]: /tpn/enversion/wiki/Getting-Started:-New-Repository/ "Getting Started - New Repository"
+# Details
+[Enversion Hooks](/tpn/enversion/wiki/hooks/)
