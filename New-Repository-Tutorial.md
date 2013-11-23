@@ -53,6 +53,8 @@ Last Changed Date: 2013-11-22 21:00:03 -0500 (Fri, 22 Nov 2013)
 
 The command ``evnadmin create foo`` is intended to be analogous to the svn equivalent: ``svnadmin create foo``.  It creates a Subversion repository, then enables Enversion functionality against it.  By that, I specifically mean that it has inserted itself into all the Subversion hooks for that repository.
 
+### Enversion Hooks
+
 You can view this via the ``evnadmin show-repo-hook-status`` command.
 
 ```
@@ -259,6 +261,115 @@ We can enable them again by simply `touch`ing each file:
 
 When would you enable/disable an individual hook?  Under normal circumstances, you wouldn't.  The functionality is really provided when dealing with unexpected issues -- if a problem occurs with Enversion and Subversion commits are getting rejected at the pre-commit stage, you can quickly disable the pre-commit hook (`rm foo/hooks/evn-pre-commit`) to allow commits to go through once again, whilst investigating things in the background.
 
+### Root Tracking
 
+```
+% svn mkdir -m "Initializing repository." file://`pwd`/foo/trunk
 
+Committed revision 1.
 
+% evnadmin show-roots foo
+Showing roots for repository 'foo' at r3:
+{'/trunk/': {'created': 1}}
+
+% evnadmin root-info /trunk/ foo 
+'/trunk/': {
+    'copies': { },
+    'creation_method': 'created',
+    'created': 1,
+}
+```
+
+Let's set up some initial structure:
+```
+% svn co file://`pwd`/foo foo.wc
+Checked out revision 0.
+
+% svn co file://`pwd`/foo foo.wc
+A    foo.wc/trunk              
+Checked out revision 1.
+% cd foo.wc 
+% svn mkdir branches tags
+A         branches
+A         tags
+% svn ci -m "Initializing repository."
+Adding         branches
+Adding         tags
+
+Committed revision 2.
+%
+
+% cd trunk
+% date > date.txt
+% cat date.txt 
+Fri Nov 22 21:33:48 EST 2013
+% svn add date.txt 
+A         date.txt
+% svn ci -m "Adding date.txt."
+Adding         date.txt
+Transmitting file data .
+Committed revision 3.
+```
+
+### Blocking Commits
+
+The main purpose of Enversion is to block undesirable commits.  An undesirable commit is something that Subversion will happily let through in the out-of-the-box configuration, but really shouldn't.
+
+An undesirable commit can fall into one of two categories:
+* Policy: standard SCM best-practices.  Preventing tag modification is the best example of this.
+* Preventative: these are the sort of commits that result from inexperienced users or basic tool re-use.  This is a much larger category.
+
+Let's take a look at some of the commits that Enversion will block that fall into the preventative category.  First up, manually creating a branch by `svn mkdir` instead of `svn cp`'ing the source.
+
+```
+% cd ../branches       
+% svn mkdir 1.x
+A         1.x
+% svn ci -m "Branching trunk."
+Adding         1.x
+svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/branches/1.x/': ['branch directory created manually']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: 
+
+%
+```
+
+Creating a branch directory manually instead of `svn cp` is an instant red flag.  Let's revert this copy attempt:
+```
+% svn revert 1.x 
+Reverted '1.x'
+% rm -rf 1.x 
+% svn st
+% pwd
+/Users/Trent/tmp/foo.wc/branches
+```
+
+So, how do you create branches?  You should create them from an existing root.  The only way of creating a new root is by naming it trunk.  You can then copy trunk into branches:
+
+```
+% svn cp ../trunk 1.x
+A         1.x
+% svn st               
+A  +    1.x
+A  +    1.x/date.txt
+% date > 1.x/date.txt
+% svn ci -m "Branching trunk to 1.x."
+Adding         1.x
+Adding         1.x/date.txt
+Transmitting file data .svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/branches/1.x/': ['unclean copy'],
+ '/branches/1.x/date.txt': ['path copied from outside root during non-merge']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+Ah!  Why did that block?  This use case is common for TortoiseSVN users; they manually branch via the UI, selecting a source directory tree to branch from.  The problem is that this tree can often be out of date, but they wouldn't know that, so they often wonder why their new branch doesn't look like trunk.
+
+Enversion can detect this and block it accordingly.  The correct way to create a branch is to create it from the latest version of the source tree in the repository.  We can do this by simply updating our working copy:
