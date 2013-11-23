@@ -1,4 +1,3 @@
-
 Once you've [installed Enversion](/tpn/enversion/wiki/Installation/), you should be able to run the ``evnadmin`` command:
 
 ```
@@ -141,6 +140,7 @@ $(dirname "$0")/evn.sh $(basename "$0") $* || exit 1
 
 (If you're wondering why `$(dirname "$0")/evn.sh $(basename "$0") $* || exit 1` occurs twice, I was thinking the same thing!  That's a bug, I've raised [issue9](/tpn/enversion/issue/9/).)
 
+So, let's take out the evn.sh launcher line:
 ```
 % cat post-commit | grep -v evn.sh > pre-commit
 % cat pre-commit
@@ -162,7 +162,7 @@ And finally, let's mess up some permissions:
 
 Now, let's see what ``show-repo-hook-status`` has to say now, after we've butchered everything:
 
-``
+```
 % pwd
 /Users/Trent/tmp/foo/hooks
 % cd ../../
