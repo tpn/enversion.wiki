@@ -1,3 +1,6 @@
 Work in progress.
 
-[Getting Started - New Repository](/Getting-Started:-New-Repository/)
+Getting started: [getting-started-new-repo]
+
+
+[getting-started-new-repo]: Getting-Started:-New-Repository/ "Getting Started - New Repository"
