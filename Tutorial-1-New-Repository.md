@@ -53,8 +53,6 @@ Last Changed Date: 2013-11-22 21:00:03 -0500 (Fri, 22 Nov 2013)
 
 The command ``evnadmin create foo`` is intended to be analogous to the svn equivalent: ``svnadmin create foo``.  It creates a Subversion repository, then enables Enversion functionality against it.  By that, I specifically mean that it has inserted itself into all the Subversion hooks for that repository.
 
-### Enversion Hooks
-
 You can view this via the ``evnadmin show-repo-hook-status`` command.
 
 ```
@@ -260,8 +258,6 @@ We can enable them again by simply `touch`ing each file:
 ```
 
 When would you enable/disable an individual hook?  Under normal circumstances, you wouldn't.  The functionality is really provided when dealing with unexpected issues -- if a problem occurs with Enversion and Subversion commits are getting rejected at the pre-commit stage, you can quickly disable the pre-commit hook (`rm foo/hooks/evn-pre-commit`) to allow commits to go through once again, whilst investigating things in the background.
-
-### Root Tracking
 
 ```
 % svn mkdir -m "Initializing repository." file://`pwd`/foo/trunk
@@ -814,3 +810,250 @@ class _Errors(Constant):
     PropertyChangedButOldAndNewValuesAreSame = "the property '%s' is recorded as having changed, but the old value and new value are identical ('%s')"
 ```
 
+Let's switch back to roots and examine things in a bit more detail.  A list of the steps performed so far is below -- you can copy these straight into your shell in order to replicate the environment.
+
+```
+evnadmin create foo
+svn mkdir -m "Initializing repository." file://`pwd`/foo/trunk
+svn co file://`pwd`/foo foo.wc 
+cd foo.wc
+svn mkdir branches tags
+svn ci -m "Initializing repository."
+cd trunk
+date > date.txt
+svn add date.txt
+svn ci -m "Adding date.txt."
+cd ..
+svn up
+cd branches
+svn cp ../trunk 1.x
+svn ci -m "Branching trunk to 1.x."
+cd ../..
+svn cp -m "Branching trunk to 2.x." file://`pwd`/foo/trunk \
+                                    file://`pwd`/foo/branches/2.x
+svn cp -m "Tagging 1.0." file://`pwd`/foo/branches/1.x \
+                         file://`pwd`/foo/tags/1.0
+```
+
+Let's take a look at the roots that have been created:
+```
+% pwd
+/Users/Trent/tmp
+% evnadmin show-roots foo
+Showing roots for repository 'foo' at r6:
+{'/branches/1.x/': {'created': 4},
+ '/branches/2.x/': {'created': 5},
+ '/tags/1.0/': {'copied_from': ('/branches/1.x/', 5),
+                'copies': {},
+                'created': 6,
+                'creation_method': 'copied',
+                'errors': []},
+ '/trunk/': {'created': 1}}
+% 
+```
+
+Notice that `/tags/1.0/` has a lot more information than the other entries.  Let's make a trivial change to bump the repository along to r7:
+
+```
+% date > foo.wc/trunk/foobar.txt
+% svn add foo.wc/trunk/foobar.txt
+A         foo.wc/trunk/foobar.txt
+% svn ci -m "Adding foobar.txt." foo.wc 
+Adding         foo.wc/trunk/foobar.txt
+Transmitting file data .
+Committed revision 7.
+%
+```
+
+Now let's do another `show-roots`, and watch what happens to all the information to `/tags/1.0/` information that was present in the r6 version of the repository:
+```
+% evnadmin show-roots foo
+Showing roots for repository 'foo' at r7:
+{'/branches/1.x/': {'created': 4},
+ '/branches/2.x/': {'created': 5},
+ '/tags/1.0/': {'created': 6},
+ '/trunk/': {'created': 1}}
+%
+```
+
+As can be seen, that information doesn't come up directly anymore when the repository is at r7.  But it's not lost:
+
+```
+% evnadmin root-info /tags/1.0/ foo
+'/tags/1.0/': {
+    'copies': { },
+    'copied_from': ('/branches/1.x/', 5),
+    'creation_method': 'copied',
+    'errors': [],
+    'created': 6,
+}
+% 
+```
+
+Let's dig a little deeper.  Where is Enversion storing this root information?
+
+```
+% svn proplist --revprop -r7 file://`pwd`/foo
+Unversioned properties on revision 7:
+  evn:roots
+  svn:author
+  svn:date
+  svn:log
+%
+```
+
+Hmmm... let's take a look at `evn:roots`:
+
+```
+% svn propget evn:roots --revprop -r7 file://`pwd`/foo
+{'/branches/1.x/': {'created': 4},
+ '/branches/2.x/': {'created': 5},
+ '/tags/1.0/': {'created': 6},
+ '/trunk/': {'created': 1}}
+% 
+```
+
+Ah!  That looks like the output we saw from `show-roots`.  Let's look at r6:
+
+```
+% svn propget evn:roots --revprop -r6 file://`pwd`/foo
+{'/branches/1.x/': {'created': 4},
+ '/branches/2.x/': {'created': 5},
+ '/tags/1.0/': {'copied_from': ('/branches/1.x/', 5),
+                'copies': {},
+                'created': 6,
+                'creation_method': 'copied',
+                'errors': []},
+ '/trunk/': {'created': 1}}
+%
+```
+
+There are three other roots in that information, `/branches/1.x/` which was created in r4:
+
+```
+% evnadmin root-info /branches/1.x/ foo
+'/branches/1.x/': {
+    'copies': {
+        5: [('/tags/1.0/', 6)]
+    },
+    'copied_from': ('/trunk/', 3),
+    'creation_method': 'copied',
+    'errors': [],
+    'created': 4,
+}
+% svn propget evn:roots --revprop -r4 file://`pwd`/foo
+{'/branches/1.x/': {'copied_from': ('/trunk/', 3),
+                    'copies': {5: [('/tags/1.0/', 6)]},
+                    'created': 4,
+                    'creation_method': 'copied',
+                    'errors': []},
+ '/trunk/': {'created': 1}}
+% 
+```
+
+`/branches/2.x/`, which was created in r5:
+```
+% evnadmin root-info /branches/2.x/ foo               
+'/branches/2.x/': {
+    'copies': { },
+    'copied_from': ('/trunk/', 4),
+    'creation_method': 'copied',
+    'errors': [],
+    'created': 5,
+}
+% svn propget evn:roots --revprop -r5 file://`pwd`/foo
+{'/branches/1.x/': {'created': 4},
+ '/branches/2.x/': {'copied_from': ('/trunk/', 4),
+                    'copies': {},
+                    'created': 5,
+                    'creation_method': 'copied',
+                    'errors': []},
+ '/trunk/': {'created': 1}}
+% 
+```
+
+And `/trunk/`, which we created in r1:
+```
+% evnadmin root-info /trunk/ foo              
+'/trunk/': {
+    'copies': {
+        3: [('/branches/1.x/', 4)], 4: [('/branches/2.x/', 5)]
+    },
+    'creation_method': 'created',
+    'created': 1,
+}
+% svn propget evn:roots --revprop -r1 file://`pwd`/foo
+{'/trunk/': {'copies': {3: [('/branches/1.x/', 4)],
+                        4: [('/branches/2.x/', 5)]},
+             'created': 1,
+             'creation_method': 'created'}}
+%
+```
+
+As you can see, Enversion uses revision properties to track root information.  As part of post-commit processing of a revision, it clones the previous revision's `evn:roots` revision property in a simplified format, where the existing root's name and the revision it was created in is kept, but everything else is dropped.  Additionally, any root modifications that occurred in that commit are merged into the property, and the final version is saved in that revision's revision property.
+
+Enversion uses this information in the pre-commit phase of the next incoming commit to determine what roots are being affected by the commit, if any.  That allows us to do sophisticated checks against incoming commits depending on the type of root modifications that are discerned.
+
+Also note that we didn't have to tell Enversion what was a root -- it figured it out automatically.  This is handled by one very simple rule: *in the beginning, there was trunk*.  That is, creating a directory named `trunk` is the only way you can create a brand new root.
+
+Once `/trunk/` is created, it becomes a formal root, recognized by Enversion.  That means any subsequent copy operations of that root, in turn, create new roots.  We saw that when we copied `/trunk/` to `/branches/1.x/`, which then turned `/branches/1.x/` into a root.  That allowed us to copy it again to a tag, `/tags/1.0/`, which also created a new root.  Tags are handled specially within Enversion as we previously saw -- they are immutable once created.
+
+Another unique feature of Enversion's root detection capabilities is that we can record forward-copies of roots, something that Subversion doesn't have the capability to do out of the box.  This can be seen when we take a look at the `root-info` for `/trunk/`, which we copied twice (to `/branches/1.x/` and `/branches/2.x/`):
+
+```
+% evnadmin root-info /trunk/ foo
+'/trunk/': {
+    'copies': {
+        3: [('/branches/1.x/', 4)], 4: [('/branches/2.x/', 5)]
+    },
+    'creation_method': 'created',
+    'created': 1,
+}
+% 
+```
+
+That tells us r3 of `/trunk/` was copied in r4 to `/branches/1.x/`, and r4 of `/trunk/` was copied to `/branches/2.x/` in r5.  If we wanted to know more information about `/branches/1.x/`, we know that it will be stored in the evn:roots revision property at r4:
+
+```
+% svn propget evn:roots --revprop -r4 file://`pwd`/foo
+{'/branches/1.x/': {'copied_from': ('/trunk/', 3),
+                    'copies': {5: [('/tags/1.0/', 6)]},
+                    'created': 4,
+                    'creation_method': 'copied',
+                    'errors': []},
+ '/trunk/': {'created': 1}}
+% 
+```
+
+The `evnadmin root-info /branches/1.x/ foo` is simply a nicer wrapper around this functionality:
+
+```
+% evnadmin root-info /branches/1.x/ foo               
+'/branches/1.x/': {
+    'copies': {
+        5: [('/tags/1.0/', 6)]
+    },
+    'copied_from': ('/trunk/', 3),
+    'creation_method': 'copied',
+    'errors': [],
+    'created': 4,
+}
+%
+```
+
+Enversion also stores a little bit of information in the revision properties of revision 0:
+
+```
+% svn proplist --revprop -r0 file://`pwd`/foo
+Unversioned properties on revision 0:
+  evn:last_rev
+  evn:version
+  svn:date
+% svn propget evn:last_rev --revprop -r0 file://`pwd`/foo
+7
+% svn propget evn:version --revprop -r0 file://`pwd`/foo 
+1
+% 
+```
+
+The `evn:last_rev` property is a way for Enversion to track the revision it has most recently processed.  The role of that property becomes apparent when you start dealing with enabling Enversion against existing repositories, which is a topic that will be covered in detail in the next tutorial.
