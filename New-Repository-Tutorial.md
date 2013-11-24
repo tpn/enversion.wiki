@@ -343,33 +343,372 @@ Creating a branch directory manually instead of `svn cp` is an instant red flag.
 Reverted '1.x'
 % rm -rf 1.x 
 % svn st
+%
+```
+
+Another common problem, often caused by incorrect TortoiseSVN usage, is when users create branches from out-of-date working copies:
+
+```
 % pwd
 /Users/Trent/tmp/foo.wc/branches
-```
-
-So, how do you create branches?  You should create them from an existing root.  The only way of creating a new root is by naming it trunk.  You can then copy trunk into branches:
-
-```
 % svn cp ../trunk 1.x
 A         1.x
-% svn st               
-A  +    1.x
-A  +    1.x/date.txt
-% date > 1.x/date.txt
 % svn ci -m "Branching trunk to 1.x."
 Adding         1.x
 Adding         1.x/date.txt
-Transmitting file data .svn: E165001: Commit failed (details follow):
+svn: E165001: Commit failed (details follow):
 svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
 error: errors:
 {'/branches/1.x/': ['unclean copy'],
  '/branches/1.x/date.txt': ['path copied from outside root during non-merge']}
 
 Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+```
+
+We can see that our 1.x branch has been copied from an out-of-date trunk:
+```
+% svn info 1.x 
+Path: 1.x
+Working Copy Root Path: /Users/Trent/tmp/foo.wc
+URL: file:///Users/Trent/tmp/foo/branches/1.x
+Relative URL: ^/branches/1.x
+Repository Root: file:///Users/Trent/tmp/foo
+Repository UUID: dc2a6be0-9580-4901-8197-46e6afbe7aa6
+Revision: 1
+Node Kind: directory
+Schedule: add
+Copied From URL: file:///Users/Trent/tmp/foo/trunk
+Copied From Rev: 1
+Last Changed Author: Trent
+Last Changed Rev: 1
+Last Changed Date: 2013-11-22 21:09:15 -0500 (Fri, 22 Nov 2013)
+%
+```
+
+Let's clean up that example:
+```
+% svn revert --depth infinity 1.x
+Reverted '1.x'                  
+Reverted '1.x/date.txt'
+%
+```
+
+And let's bring trunk up to date so that a subsequent clean copy would work:
+% svn up ../trunk 
+Updating '/Users/Trent/tmp/foo.wc/trunk':
+At revision 3.
+%
+```
+
+Before we take a clean copy, though, let's look at another issue: unclean copies.  That is, you take a copy of an existing root, but modify it before you commit.  This can result in complications down the track if you need to merge between the two trees.  Let's see this in effect:
+
+```
+% pwd
+/Users/Trent/tmp/foo.wc/branches
+% svn cp ../trunk 1.x
+A         1.x
+% svn st               
+A  +    1.x
+A  +    1.x/date.txt
+```
+
+Now let's modify `date.txt` before we commit:
+```
+% date > 1.x/date.txt
+% svn ci -m "Branching trunk to 1.x."    
+Adding         1.x
+Sending        1.x/date.txt
+Transmitting file data .svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/branches/1.x/': ['unclean copy']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
 
 %
 ```
 
-Ah!  Why did that block?  This use case is common for TortoiseSVN users; they manually branch via the UI, selecting a source directory tree to branch from.  The problem is that this tree can often be out of date, but they wouldn't know that, so they often wonder why their new branch doesn't look like trunk.
+So, how do you create branches?  You should create them from an existing root.  The only way of creating a new root is by naming it trunk.  You can then copy trunk into branches:
 
-Enversion can detect this and block it accordingly.  The correct way to create a branch is to create it from the latest version of the source tree in the repository.  We can do this by simply updating our working copy:
+```
+% pwd
+/Users/Trent/tmp/foo.wc/branches
+% svn revert --depth infinity 1.x
+Reverted '1.x'
+Reverted '1.x/date.txt'
+% ls
+% svn up ..
+Updating '/Users/Trent/tmp/foo.wc':
+At revision 3.
+% svn cp ../trunk 1.x
+A         1.x
+%
+% svn ci -m "Branching trunk to 1.x."
+Adding         1.x
+
+Committed revision 4.
+% 
+```
+
+As you can see, there are a lot of issues you need to be aware of when creating branches from local working copies.  That's why the best practice is to create branches server-side:
+
+```
+% pwd
+/Users/Trent/tmp/foo.wc/branches
+% cd ../../
+% svn cp -m "Branching trunk to 2.x." file://`pwd`/foo/trunk \
+                                     file://`pwd`/foo/branches/2.x
+
+Committed revision 5.
+%
+% svn up foo.wc
+Updating 'foo.wc':
+A    foo.wc/branches/2.x
+A    foo.wc/branches/2.x/date.txt
+Updated to revision 5.
+%
+```
+
+The same sort of protection applies to tags as well:
+```
+% pwd
+/Users/Trent/tmp
+% cd foo.wc/tags
+% svn mkdir 1.0
+A         1.0
+% svn ci -m "Tagging 1.0"
+Adding         1.0
+svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/tags/1.0/': ['tag directory created manually']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+In fact, once created, tags are immutable.  Let's create a proper tag first:
+```
+% pwd
+/Users/Trent/tmp/foo.wc/tags
+% svn revert --depth infinity 1.0
+Reverted '1.0'
+% rm -rf 1.0                 
+% svn st       
+% svn cp ../branches/1.x  1.0    
+A         1.0
+% svn ci -m "Tagging 1.0"
+Adding         1.0
+
+Committed revision 6.
+% 
+```
+
+You can't delete a tag:
+```
+% pwd
+/Users/Trent/tmp/foo.wc/tags
+% cd ../..
+% svn rm -m "Removing tag 1.0" file://`pwd`/foo/tags/1.0
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/tags/1.0/': ['tag removed']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+You can't copy a tag:
+```
+% svn cp -m "Branching from tag 1.0" file://`pwd`/foo/tags/1.0 \
+                                     file://`pwd`/foo/branches/1.0.x
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/branches/1.0.x/': ['tag copied']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+And you definitely can't modify the contents of a tag after it's been created:
+```
+% pwd
+/Users/Trent/tmp
+% cd foo.wc          
+% svn up
+Updating '.':
+At revision 6.
+% cd tags/1.0
+% date > date.txt 
+% svn st
+M       date.txt
+% svn ci -m "Modifying tag."  
+Sending        date.txt
+Transmitting file data .svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/tags/1.0/date.txt': ['tag modified']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+That also includes adding new files:
+```
+% svn revert date.txt 
+Reverted 'date.txt'
+% svn st
+% date > new-date.txt
+% svn add new-date.txt 
+A         new-date.txt
+% svn ci -m "Adding new file to tag."
+Adding         new-date.txt
+Transmitting file data .svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/tags/1.0/new-date.txt': ['tag modified']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+% svn revert new-date.txt
+% rm new-date.txt
+% svn st
+%
+```
+
+And removing existing files:
+```
+% svn rm date.txt
+D         date.txt
+% svn ci -m "Removing file from tag."
+Deleting       date.txt
+svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/tags/1.0/date.txt': ['file removed from tag']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+% 
+```
+
+Let's take a look at a few more non-trivial commits that we block.  Multi-root commits are generally not a good idea -- a commit should only contain the specific changes related to a given bug/issue/feature.  This allows the change to be backed out (reverted) easily.  If a commit contains three features, it becomes much harder to rollback just one of those features.
+
+Enversion can detect multi-root commits and will block them accordingly:
+
+```
+% pwd
+/Users/Trent/tmp/foo.wc/tags/1.0
+% cd ../../branches
+% svn up
+Updating '.':
+At revision 6.
+% date > branches/1.x/date.txt 
+% date > branches/2.x/date.txt
+% svn st
+M       branches/1.x/date.txt
+M       branches/2.x/date.txt
+```
+
+Watch what happens when we try and commit this at the branches level:
+```
+% svn ci -m "Commits across multiple known-roots are not permitted."
+Sending        branches/1.x/date.txt
+Sending        branches/2.x/date.txt
+Transmitting file data ..svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/': ['mixed root names in multi-root commit']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+Let's clean up:
+```
+% svn st
+M       branches/1.x/date.txt
+M       branches/2.x/date.txt
+% svn st | awk '{ print $2 }' | xargs svn revert
+Reverted 'branches/1.x/date.txt'
+Reverted 'branches/2.x/date.txt'
+% svn st | awk '{ print $2 }' | xargs rm
+% svn st
+%
+```
+
+Another non-trivial thing we block is when users incorrectly copy things from outside their root.  This can be best demonstrated by an example:
+
+```
+% pwd   
+/Users/Trent/tmp/foo.wc/branches/1.x
+% cd ../../trunk 
+% date > trunk-date.txt   
+% svn add trunk-date.txt 
+A         trunk-date.txt
+% svn ci -m "Adding trunk-date.txt."
+Adding         trunk-date.txt
+Transmitting file data .
+Committed revision 7.
+% cd ../branches/1.x
+% svn cp ../../trunk/trunk-date.txt .
+A         trunk-date.txt
+% svn ci -m "Copying a file when I should be merging..."
+Adding         trunk-date.txt
+svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/branches/1.x/trunk-date.txt': ['path copied from outside root during non-merge']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+The reason this commit is blocked is because it is rarely what the user actually wants to do -- but very frequently *what* they end up doing due to unfamiliarity with Subversion's command line, TortoiseSVN, or the Subversion plugin being used by their IDE.
+
+```
+% svn revert new-date.txt && rm new-date.txt
+Reverted 'new-date.txt'
+%
+```
+
+The correct way to bring in changes from outside your tree is to either copy them manually (i.e. without doing an `svn cp`), or do things properly via a merge:
+
+```
+% svn merge ^/trunk .
+--- Merging r4 through r7 into '.':
+A    new-date.txt
+--- Recording mergeinfo for merge of r4 through r7 into '.':
+ U   .
+% svn ci -m "Sync'ing with trunk."
+Sending        .
+Adding         new-date.txt
+
+Committed revision 8.
+%
+```
+
+Another example of something we block: users committing entire Subversion repositories into Subversion.  I have seen this time and time again at various enterprise clients, and it's usually due to an unfamiliarity with TortoiseSVN.
+```
+% pwd
+/Users/Trent/tmp/foo.wc/branches/1.x
+% svnadmin create repo
+% svn add –q repo 
+% svn ci -qm "Oops, I accidentally committed a repository."
+svn: E165001: Commit failed (details follow):
+svn: E165001: Commit blocked by pre-commit hook (exit code 1) with output:
+error: errors:
+{'/branches/1.x/repo/': ['subversion repository checked in']}
+
+Commits with errors or warnings can be forced through by the following repository admins: <none>, or support staff: trent
+
+%
+```
+
+
