@@ -65,4 +65,4 @@ Available subcommands:
 ```
 
 #### What's Next?
-Once you've got Enversion installed, take a look at the [New Repository Tutorial](/tpn/enversion/wiki/New-Repository-Tutorial) guide.
+Once you've got Enversion installed, take a look at the [Tutorial 1 - New Repository](/tpn/enversion/wiki/Tutorial-1-New-Repository/) guide.
