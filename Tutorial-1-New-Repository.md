@@ -394,6 +394,7 @@ Reverted '1.x/date.txt'
 ```
 
 And let's bring trunk up to date so that a subsequent clean copy would work:
+```
 % svn up ../trunk 
 Updating '/Users/Trent/tmp/foo.wc/trunk':
 At revision 3.
