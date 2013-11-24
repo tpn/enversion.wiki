@@ -1,4 +1,4 @@
-Once you've [installed Enversion](/tpn/enversion/wiki/Installation/), you should be able to run the ``evnadmin`` command:
+Once you've [installed Enversion](/tpn/enversion/wiki/Installation-Guide/), you should be able to run the ``evnadmin`` command:
 
 ```
 % evnadmin
